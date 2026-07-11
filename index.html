@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>A4用紙縦 チケット生成</title>
+<style>
+  :root{
+    --bg:#f2f4f7; --panel:#fff; --ink:#1f2733; --muted:#6b7684;
+    --line:#d9dee6; --accent:#2f6f4f; --danger:#b5432f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--panel);border-bottom:1px solid var(--line);padding:14px 20px;display:flex;align-items:baseline;gap:12px;position:sticky;top:0;z-index:5}
+  header h1{font-size:16px;margin:0}
+  header .ver{font-size:12px;color:var(--muted)}
+  .wrap{display:grid;grid-template-columns:340px 1fr;gap:0}
+  .controls{background:var(--panel);border-right:1px solid var(--line);padding:18px;overflow-y:auto;max-height:calc(100vh - 51px)}
+  .preview-area{padding:24px;display:flex;flex-direction:column;align-items:center;gap:12px}
+  fieldset{border:1px solid var(--line);border-radius:8px;padding:12px 14px 14px;margin:0 0 16px}
+  legend{font-size:12px;font-weight:700;color:var(--accent);padding:0 6px}
+  label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+  input[type=text],input[type=number],textarea{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:6px;font-size:13px;font-family:inherit;color:var(--ink);background:#fff}
+  textarea{resize:vertical;min-height:38px}
+  .row{display:flex;gap:10px}.row>div{flex:1}
+  .check{display:flex;align-items:center;gap:8px;margin:12px 0 4px}
+  .check input{width:16px;height:16px}.check label{margin:0}
+  .fontrow{display:flex;align-items:center;gap:8px;margin-top:6px}
+  .fontrow span{font-size:11px;color:var(--muted);width:64px}
+  .fontrow input[type=range]{flex:1}.fontrow .val{width:34px;text-align:right;font-size:11px}
+  .btn{width:100%;padding:11px;border:none;border-radius:8px;background:var(--accent);color:#fff;font-size:14px;font-weight:700;cursor:pointer;margin-top:6px}
+  .btn:hover{background:#265c41}
+  .hint{font-size:11px;color:var(--muted);margin-top:6px}
+  .warn{font-size:11px;color:var(--danger);background:#fdece8;border:1px solid #f3c8bf;border-radius:6px;padding:8px 10px;margin-top:10px;display:none}
+  .scaleNote{font-size:12px;color:var(--muted)}
+
+  /* A4シート（画面では縮小、印刷では実寸） */
+  #sheets{display:flex;flex-direction:column;align-items:center;gap:14px}
+  .sheet{
+    width:210mm;height:297mm;background:#fff;position:relative;
+    box-shadow:0 4px 20px rgba(0,0,0,.12);
+    transform-origin:top center;
+  }
+  .cell{position:absolute;display:flex;flex-direction:column;justify-content:center;align-items:center;overflow:hidden}
+  .cell .ln{width:100%;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 1mm;line-height:1.2}
+  .pagelabel{font-size:12px;color:var(--muted)}
+
+  @media print{
+    @page{size:A4 portrait;margin:0}
+    body{background:#fff}
+    header,.controls,.preview-area>.scaleNote,.preview-area>.btn,.pagelabel{display:none!important}
+    .wrap{display:block}
+    .preview-area{padding:0}
+    #sheets{gap:0}
+    .sheet{box-shadow:none;transform:none!important;margin:0;page-break-after:always;break-after:page}
+    .sheet:last-child{page-break-after:auto;break-after:auto}
+  }
+</style>
+</head>
+<body>
+<header><h1>A4用紙縦 チケット生成</h1><span class="ver">v3</span></header>
+<div class="wrap">
+  <div class="controls">
+    <fieldset>
+      <legend>グリッド設定</legend>
+      <div class="row">
+        <div><label>短辺の分割数（横・列）</label><input type="number" id="cols" value="2" min="1" max="20"></div>
+        <div><label>長辺の分割数（縦・行）</label><input type="number" id="rows" value="5" min="1" max="30"></div>
+      </div>
+      <div class="row">
+        <div><label>上下余白 (mm)</label><input type="number" id="marginV" value="11" min="0" max="100" step="0.5"></div>
+        <div><label>左右余白 (mm)</label><input type="number" id="marginH" value="14" min="0" max="100" step="0.5"></div>
+      </div>
+      <div class="check"><input type="checkbox" id="border" checked><label for="border">枠線を描く</label></div>
+    </fieldset>
+    <fieldset>
+      <legend>入力内容</legend>
+      <label>商品名</label>
+      <input type="text" id="fProduct" value="しゃてき">
+      <label>販売数（開始番号）</label>
+      <input type="number" id="fStart" value="1" min="0">
+      <label>販売数（終了番号 ／ 空欄で1ページ分）</label>
+      <input type="number" id="fEnd" placeholder="例）300">
+      <label>期限</label>
+      <input type="text" id="fLimit" value="2026年7月26日限り">
+      <label>発行場所</label>
+      <input type="text" id="fPlace" value="春日子ども会">
+    </fieldset>
+    <fieldset>
+      <legend>4行の表示順と文字サイズ (pt)</legend>
+      <div class="fontrow"><span>1行目 販売数</span><input type="range" id="sz1" min="6" max="40" value="12"><span class="val" id="v1">12</span></div>
+      <div class="fontrow"><span>2行目 商品名</span><input type="range" id="sz2" min="6" max="40" value="18"><span class="val" id="v2">18</span></div>
+      <div class="fontrow"><span>3行目 発行場所</span><input type="range" id="sz3" min="6" max="40" value="12"><span class="val" id="v3">12</span></div>
+      <div class="fontrow"><span>4行目 期限</span><input type="range" id="sz4" min="6" max="40" value="10"><span class="val" id="v4">10</span></div>
+    </fieldset>
+    <div class="warn" id="warn"></div>
+    <div class="hint">「印刷（PDF出力）」を押し、送信先で「PDFに保存」を選び、余白を「なし」にしてください。</div>
+  </div>
+  <div class="preview-area">
+    <div class="scaleNote" id="scaleNote"></div>
+    <button class="btn" onclick="window.print()">印刷（PDF出力）★拡大縮小なし（実際のサイズ）・余白「なし」にしてください★</button>
+    <div id="sheets"></div>
+  </div>
+</div>
+
+<script>
+const A4_W=210,A4_H=297;
+const PT2MM=25.4/72;
+
+function cfgRead(){
+  const cols=ci('cols',1,20),rows=ci('rows',1,30);
+  const product=document.getElementById('fProduct').value.trim();
+  const endRaw=document.getElementById('fEnd').value.trim();
+  return{
+    cols,rows,
+    marginV:cn('marginV',0,100),marginH:cn('marginH',0,100),
+    border:document.getElementById('border').checked,
+    product,
+    start:parseInt(document.getElementById('fStart').value||'1',10),
+    end:endRaw===''?null:parseInt(endRaw,10),
+    limit:document.getElementById('fLimit').value,
+    place:document.getElementById('fPlace').value,
+    sizes:[vi('sz1'),vi('sz2'),vi('sz3'),vi('sz4')]
+  };
+}
+function ci(id,mn,mx){let v=parseInt(document.getElementById(id).value||mn,10);if(isNaN(v))v=mn;return Math.max(mn,Math.min(mx,v));}
+function cn(id,mn,mx){let v=parseFloat(document.getElementById(id).value||mn);if(isNaN(v))v=mn;return Math.max(mn,Math.min(mx,v));}
+function vi(id){return parseInt(document.getElementById(id).value,10);}
+
+function build(cfg){
+  const perPage=cfg.cols*cfg.rows;                 // 1ページの枠数
+  // 生成する総枚数: 終了番号指定があればstart..end、なければ1ページ分。
+  const total=(cfg.end!==null&&!isNaN(cfg.end))?(cfg.end-cfg.start+1):perPage;
+  const count=Math.max(0,total);
+  const pageCount=Math.max(1,Math.ceil(count/perPage));
+  // 各ページを列優先（A列を上から下まで→次の列）で埋める。
+  // pages[p] = { 'r_c': {lines:[...]} }
+  const pages=[];
+  let num=cfg.start,made=0;
+  for(let p=0;p<pageCount;p++){
+    const map={};
+    for(let c=0;c<cfg.cols&&made<count;c++){
+      for(let r=0;r<cfg.rows&&made<count;r++){
+        map[r+'_'+c]={lines:[String(num),cfg.product,cfg.place,cfg.limit]};
+        num++;made++;
+      }
+    }
+    pages.push(map);
+  }
+  return{pages,count,perPage,pageCount};
+}
+
+// 1ページ分のシートDOMを作る
+function buildSheet(cfg,map,scale){
+  const gx=cfg.marginH,gy=cfg.marginV,gw=A4_W-gx*2,gh=A4_H-gy*2;
+  const cw=gw/cfg.cols,ch=gh/cfg.rows;
+  const sheet=document.createElement('div');
+  sheet.className='sheet';
+  sheet.style.transform=`scale(${scale})`;
+
+  if(cfg.border){
+    const o=document.createElement('div');
+    o.style.cssText=`position:absolute;left:${gx}mm;top:${gy}mm;width:${gw}mm;height:${gh}mm;border:0.3mm solid #333;`;
+    sheet.appendChild(o);
+  }
+  for(let r=0;r<cfg.rows;r++)for(let c=0;c<cfg.cols;c++){
+    const x=gx+c*cw,y=gy+r*ch;
+    const el=document.createElement('div');el.className='cell';
+    el.style.cssText=`left:${x}mm;top:${y}mm;width:${cw}mm;height:${ch}mm;`+(cfg.border?'border:0.15mm solid #333;':'');
+    const data=map[r+'_'+c];
+    if(data){
+      data.lines.forEach((t,li)=>{
+        const ln=document.createElement('div');ln.className='ln';
+        ln.style.fontSize=(cfg.sizes[li]*PT2MM)+'mm';
+        ln.textContent=t;el.appendChild(ln);
+      });
+    }
+    sheet.appendChild(el);
+  }
+  return sheet;
+}
+
+function render(){
+  const cfg=cfgRead();
+  const {pages,count,perPage,pageCount}=build(cfg);
+  const container=document.getElementById('sheets');
+  container.innerHTML='';
+
+  const vh=window.innerHeight-140;
+  const scale=Math.min(1,vh/(A4_H*3.78));
+
+  pages.forEach((map,i)=>{
+    if(pageCount>1){
+      const lbl=document.createElement('div');
+      lbl.className='pagelabel';
+      lbl.textContent=`ページ ${i+1} / ${pageCount}`;
+      container.appendChild(lbl);
+    }
+    container.appendChild(buildSheet(cfg,map,scale));
+  });
+
+  const warn=document.getElementById('warn');
+  if(count<=0){
+    warn.style.display='block';warn.textContent='終了番号が開始番号より小さいため出力されません。';
+  }else warn.style.display='none';
+
+  const lastNum=cfg.start+Math.max(0,count-1);
+  document.getElementById('scaleNote').textContent=
+    `A4縦 ／ グリッド ${cfg.cols}×${cfg.rows}（1ページ${perPage}枠） ／ 出力 ${count}枚（販売数 ${cfg.start}〜${lastNum}） ／ 全${pageCount}ページ`;
+}
+
+['cols','rows','marginV','marginH','border','fProduct','fStart','fEnd','fLimit','fPlace','sz1','sz2','sz3','sz4']
+  .forEach(id=>{const el=document.getElementById(id);el.addEventListener('input',render);el.addEventListener('change',render);});
+['sz1','sz2','sz3','sz4'].forEach((id,i)=>document.getElementById(id).addEventListener('input',e=>document.getElementById('v'+(i+1)).textContent=e.target.value));
+window.addEventListener('resize',render);
+render();
+</script>
+</body>
+</html>
